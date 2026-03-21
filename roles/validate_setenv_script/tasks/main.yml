@@ -1,0 +1,7 @@
+---
+- name: Validate staged setenv.sh syntax
+  become: true
+  ansible.builtin.command: "bash -n {{ staging_dir }}/setenv.sh"
+  register: validate_setenv_result
+  changed_when: false
+  failed_when: validate_setenv_result.rc != 0

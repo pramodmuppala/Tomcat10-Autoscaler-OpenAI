@@ -1,0 +1,12 @@
+---
+- name: stop tomcat instance
+  become: true
+  become_user: parallels
+  ansible.builtin.command: "{{ catalina_home }}/bin/catalina.sh stop"
+  environment:
+    CATALINA_BASE: "{{ catalina_base }}"
+    CATALINA_HOME: "{{ catalina_home }}"
+    JAVA_HOME: "{{ java_home }}"
+  register: shutdown_result
+  changed_when: true
+  failed_when: false

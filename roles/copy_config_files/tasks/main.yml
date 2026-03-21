@@ -1,0 +1,15 @@
+---
+- name: Ensure Tomcat bin directory exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ catalina_base }}/bin"
+    state: directory
+    mode: '0755'
+
+- name: Deploy setenv script to Tomcat bin
+  become: true
+  ansible.builtin.copy:
+    src: "{{ staging_dir }}/setenv.sh"
+    dest: "{{ catalina_base }}/bin/setenv.sh"
+    remote_src: true
+    mode: '0755'

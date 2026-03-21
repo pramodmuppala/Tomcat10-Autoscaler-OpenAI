@@ -1,0 +1,30 @@
+---
+- name: Check if setenv.sh exists
+  become: true
+  ansible.builtin.stat:
+    path: "{{ catalina_base }}/bin/setenv.sh"
+  register: current_setenv
+
+- name: Backup setenv.sh script if it exists
+  become: true
+  ansible.builtin.copy:
+    src: "{{ catalina_base }}/bin/setenv.sh"
+    dest: "{{ catalina_base }}/bin/setenv.sh.bak"
+    remote_src: true
+    mode: '0755'
+  when: current_setenv.stat.exists
+
+- name: Deploy setenv.sh script to staging directory
+  become: true
+  ansible.builtin.template:
+    src: setenv.sh.j2
+    dest: "{{ staging_dir }}/setenv.sh"
+    mode: '0755'
+  register: staged_setenv
+
+- name: Validate staged setenv.sh syntax
+  become: true
+  ansible.builtin.command: "bash -n {{ staging_dir }}/setenv.sh"
+  register: setenv_syntax_check
+  changed_when: false
+  failed_when: setenv_syntax_check.rc != 0

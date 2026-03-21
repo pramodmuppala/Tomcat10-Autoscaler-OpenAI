@@ -1,0 +1,62 @@
+---
+- name: Render server.xml to staging directory
+  become: true
+  ansible.builtin.template:
+    src: server.xml.j2
+    dest: "{{ staging_dir }}/server.xml"
+    mode: '0644'
+  register: staged_serverxml
+
+- name: Ensure Tomcat conf directory exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ catalina_base }}/conf"
+    state: directory
+    mode: '0755'
+
+- name: Check whether current server.xml exists
+  become: true
+  ansible.builtin.stat:
+    path: "{{ catalina_base }}/conf/server.xml"
+  register: current_server_xml
+
+- name: Backup current server.xml
+  become: true
+  ansible.builtin.copy:
+    src: "{{ catalina_base }}/conf/server.xml"
+    dest: "{{ catalina_base }}/conf/server.xml.bak"
+    remote_src: true
+  when: current_server_xml.stat.exists
+
+- name: Validate staged server.xml with xmllint
+  become: true
+  ansible.builtin.command: >
+    xmllint --noout {{ staging_dir }}/server.xml
+  register: xmllint_result
+  changed_when: false
+  failed_when: xmllint_result.rc != 0
+
+- name: Deploy validated server.xml to Tomcat conf
+  become: true
+  ansible.builtin.copy:
+    src: "{{ staging_dir }}/server.xml"
+    dest: "{{ catalina_base }}/conf/server.xml"
+    remote_src: true
+    mode: '0644'
+  when:
+    - xmllint_result.rc == 0
+    - staged_serverxml.changed or not current_server_xml.stat.exists
+
+- name: Validate Tomcat server.xml
+  become: true
+  ansible.builtin.command: >
+    {{ catalina_home }}/bin/catalina.sh configtest
+  environment:
+    CATALINA_BASE: "{{ catalina_base }}"
+    CATALINA_HOME: "{{ catalina_home }}"
+    JAVA_HOME: "{{ java_home }}"
+  register: tomcat_configtest
+  changed_when: false
+  failed_when:
+    - tomcat_configtest.rc != 0
+    - "'Server configuration file is valid' not in tomcat_configtest.stdout"
