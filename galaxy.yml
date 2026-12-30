@@ -1,0 +1,25 @@
+namespace: pramodmuppala
+name: tomcat10_autoscaler
+version: 1.0.0
+readme: README.md
+authors:
+  - Pramod Kumar Muppala (https://github.com/pramodmuppala)
+description: Create, configure, start and remove multiple Tomcat 10 instances on one host, with an optional OpenAI policy layer.
+license:
+  - Apache-2.0
+tags:
+  - tomcat
+  - java
+  - middleware
+  - autoscaling
+  - openai
+dependencies: {}
+repository: https://github.com/pramodmuppala/Tomcat10-Autoscaler-OpenAI
+documentation: https://github.com/pramodmuppala/Tomcat10-Autoscaler-OpenAI#readme
+homepage: https://github.com/pramodmuppala/Tomcat10-Autoscaler-OpenAI
+issues: https://github.com/pramodmuppala/Tomcat10-Autoscaler-OpenAI/issues
+build_ignore:
+  - ansible.log
+  - hosts
+  - "*.tar.gz"
+  - .github
