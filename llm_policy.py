@@ -88,15 +88,30 @@ def llm_provider() -> str:
     raise RuntimeError(f"Unknown LLM_PROVIDER {provider!r}; use 'openai' or 'anthropic'")
 
 
+# Plain JSON schema for the Claude structured-output request. Ranges and lengths
+# are not sent (not every JSON Schema keyword is accepted there); the reply is
+# validated against ScaleDecision afterwards, which enforces them.
+_DECISION_JSON_SCHEMA: Dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["action", "target_count", "reason", "confidence"],
+    "properties": {
+        "action": {"type": "string", "enum": ["scale_up", "scale_down", "hold"]},
+        "target_count": {"type": "integer"},
+        "reason": {"type": "string"},
+        "confidence": {"type": "number"},
+    },
+}
+
+
 def _get_anthropic_recommendation(
     snapshot: Dict[str, Any],
     *,
     model: Optional[str] = None,
     client: Optional[Any] = None,
 ) -> Dict[str, Any]:
-    """Ask Claude for one decision. The answer is forced through a tool whose
-    input schema is ScaleDecision, so it is validated the same way as the
-    OpenAI structured output."""
+    """Ask Claude for one decision as structured JSON output, then validate it
+    with ScaleDecision exactly as the OpenAI structured output is validated."""
     chosen_model = model or os.getenv("ANTHROPIC_MODEL", DEFAULT_ANTHROPIC_MODEL)
     if client is None:
         try:
@@ -107,23 +122,20 @@ def _get_anthropic_recommendation(
 
     response = client.messages.create(
         model=chosen_model,
-        max_tokens=600,
+        max_tokens=1024,
         system=SYSTEM_PROMPT,
         messages=[{"role": "user", "content": _make_user_prompt(snapshot)}],
-        tools=[
-            {
-                "name": "scale_decision",
-                "description": "Record the single scaling recommendation for this snapshot.",
-                "input_schema": ScaleDecision.model_json_schema(),
-            }
-        ],
-        tool_choice={"type": "tool", "name": "scale_decision"},
+        output_config={"format": {"type": "json_schema", "schema": _DECISION_JSON_SCHEMA}},
     )
 
-    for block in response.content:
-        if getattr(block, "type", None) == "tool_use":
-            return ScaleDecision(**block.input).model_dump()
-    raise RuntimeError("LLM returned no structured decision")
+    text = "".join(
+        getattr(block, "text", "") for block in response.content if getattr(block, "type", None) == "text"
+    ).strip()
+    if not text:
+        raise RuntimeError("LLM returned no structured decision")
+    data = json.loads(text)
+    data["reason"] = str(data.get("reason", ""))[:600]
+    return ScaleDecision(**data).model_dump()
 
 
 def get_llm_recommendation(
