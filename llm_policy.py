@@ -2,12 +2,19 @@
 """
 LLM policy module for tomcat_autoscaler.py.
 
-Install:
-  pip install openai pydantic
+Two providers are supported; the prompt, the decision schema and the
+guardrails are the same for both.
 
-Environment:
+OpenAI (default):
+  pip install openai pydantic
   export OPENAI_API_KEY=...
   export OPENAI_MODEL=gpt-5.4
+
+Anthropic Claude:
+  pip install anthropic pydantic
+  export LLM_PROVIDER=anthropic
+  export ANTHROPIC_API_KEY=...
+  export ANTHROPIC_MODEL=claude-sonnet-5-6
 """
 
 from __future__ import annotations
@@ -17,8 +24,15 @@ import os
 from dataclasses import dataclass
 from typing import Any, Dict, Literal, Optional
 
-from openai import OpenAI
 from pydantic import BaseModel, Field
+
+try:  # only needed when LLM_PROVIDER=openai (the default)
+    from openai import OpenAI
+except ImportError:  # pragma: no cover
+    OpenAI = None  # type: ignore[assignment,misc]
+
+DEFAULT_OPENAI_MODEL = "gpt-5.4"
+DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-6"
 
 
 Action = Literal["scale_up", "scale_down", "hold"]
@@ -65,14 +79,66 @@ def _make_user_prompt(snapshot: Dict[str, Any]) -> str:
     )
 
 
+def llm_provider() -> str:
+    provider = os.getenv("LLM_PROVIDER", "openai").strip().lower()
+    if provider in ("anthropic", "claude"):
+        return "anthropic"
+    if provider == "openai":
+        return "openai"
+    raise RuntimeError(f"Unknown LLM_PROVIDER {provider!r}; use 'openai' or 'anthropic'")
+
+
+def _get_anthropic_recommendation(
+    snapshot: Dict[str, Any],
+    *,
+    model: Optional[str] = None,
+    client: Optional[Any] = None,
+) -> Dict[str, Any]:
+    """Ask Claude for one decision. The answer is forced through a tool whose
+    input schema is ScaleDecision, so it is validated the same way as the
+    OpenAI structured output."""
+    chosen_model = model or os.getenv("ANTHROPIC_MODEL", DEFAULT_ANTHROPIC_MODEL)
+    if client is None:
+        try:
+            import anthropic
+        except ImportError as exc:
+            raise RuntimeError("LLM_PROVIDER=anthropic needs: pip install anthropic") from exc
+        client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
+
+    response = client.messages.create(
+        model=chosen_model,
+        max_tokens=600,
+        system=SYSTEM_PROMPT,
+        messages=[{"role": "user", "content": _make_user_prompt(snapshot)}],
+        tools=[
+            {
+                "name": "scale_decision",
+                "description": "Record the single scaling recommendation for this snapshot.",
+                "input_schema": ScaleDecision.model_json_schema(),
+            }
+        ],
+        tool_choice={"type": "tool", "name": "scale_decision"},
+    )
+
+    for block in response.content:
+        if getattr(block, "type", None) == "tool_use":
+            return ScaleDecision(**block.input).model_dump()
+    raise RuntimeError("LLM returned no structured decision")
+
+
 def get_llm_recommendation(
     snapshot: Dict[str, Any],
     *,
     model: Optional[str] = None,
-    client: Optional[OpenAI] = None,
+    client: Optional[Any] = None,
 ) -> Dict[str, Any]:
-    chosen_model = model or os.getenv("OPENAI_MODEL", "gpt-5.4")
+    if llm_provider() == "anthropic":
+        return _get_anthropic_recommendation(snapshot, model=model, client=client)
 
+    chosen_model = model or os.getenv("OPENAI_MODEL", DEFAULT_OPENAI_MODEL)
+
+    if client is None and OpenAI is None:
+        raise RuntimeError("LLM_PROVIDER=openai needs: pip install openai")
     api_client = client or OpenAI(
         api_key=os.getenv("OPENAI_API_KEY")
     )
@@ -176,7 +242,7 @@ def decide_with_llm_guardrails(
     max_instances: int,
     cooldown_active: bool,
     model: Optional[str] = None,
-    client: Optional[OpenAI] = None,
+    client: Optional[Any] = None,
 ) -> Dict[str, Any]:
     raw = get_llm_recommendation(snapshot, model=model, client=client)
 
