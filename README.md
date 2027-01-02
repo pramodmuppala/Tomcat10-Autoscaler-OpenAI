@@ -409,6 +409,25 @@ ansible-playbook -i hosts Deploy.yml -e '{"tomcat":{"instance_count":2,"destroy_
 
 ---
 
+## AI-advised mode: choosing the model provider
+
+`tomcat_autoscaler.py --use-llm` asks a language model for one recommendation
+per cycle (`llm_policy.py`) and then applies the guardrails (minimum and
+maximum instances, one step at a time, cooldown, no scale-down while an
+instance is unhealthy). Two providers are supported. The prompt, the decision
+schema and the guardrails are identical for both.
+
+| Provider | Install | Environment |
+|---|---|---|
+| OpenAI (default) | `pip install openai pydantic` | `OPENAI_API_KEY`, optional `OPENAI_MODEL` (default `gpt-5.4`) |
+| Anthropic Claude | `pip install anthropic pydantic` | `LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, optional `ANTHROPIC_MODEL` (default `claude-sonnet-5-6`) |
+
+```bash
+export LLM_PROVIDER=anthropic
+export ANTHROPIC_API_KEY=...
+python3 tomcat_autoscaler.py --use-llm --dry-run --once
+```
+
 ## Notes
 
 - Existing instances are discovered from the filesystem under `catalina_base_root`
